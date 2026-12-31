@@ -35,6 +35,9 @@ _DAY_WINDOW_RE = re.compile(
     r"\b(\d+)\s*[-\s]?(?:calendar\s+|business\s+)?days?\b", re.IGNORECASE
 )
 _DAY_INDEX_RE = re.compile(r"\bDays?\s+(\d+)(?:\s*[–-]\s*(\d+))?", re.IGNORECASE)
+_DAY_COMPARE_RE = re.compile(
+    r"\bDay\s+\d+\s*(?:<=|>=|<|>)\s*(\d+)\b", re.IGNORECASE
+)
 _ORDER_ID_RE = re.compile(r"\bORD-[A-Z0-9-]+\b")
 
 _POLICY_CLAIM_KEYWORDS_RE = re.compile(
@@ -219,6 +222,8 @@ def _build_evidence_pools(
         allowed_days.add(int(m.group(1)))
         if m.group(2) is not None:
             allowed_days.add(int(m.group(2)))
+    for m in _DAY_COMPARE_RE.finditer(combined):
+        allowed_days.add(int(m.group(1)))
 
     allowed_order_ids: set[str] = {
         m.group(0).upper() for m in _ORDER_ID_RE.finditer(combined)
@@ -263,6 +268,18 @@ def verify_grounding(
     user_message: str | None = None,
 ) -> GroundingReport:
     """Verify inline policy citations and numeric values against turn evidence."""
+    if not draft_text or not draft_text.strip():
+        return GroundingReport(
+            passed=False,
+            grounded=False,
+            failures=["empty_response: assistant returned no text"],
+            checked_citations=[],
+            checked_numbers=[],
+            repaired=False,
+            blocked_draft=None,
+            confidence=0.0,
+        )
+
     failures: list[str] = []
 
     # Check 1: Citation Resolution

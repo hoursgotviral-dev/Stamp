@@ -151,6 +151,10 @@ def test_grounding_ignores_untrusted_notes_and_allows_clarifying_question() -> N
     assert missing_cit.passed is False
     assert any("missing_citation" in f for f in missing_cit.failures)
 
+    empty_rep = verify_grounding("   ", _sample_chunks(), _sample_tool_outputs())
+    assert empty_rep.passed is False
+    assert any("empty_response" in f for f in empty_rep.failures)
+
 
 def test_agent_loop_cap_halts_endlessly_looping_model(seeded_db_path: Path) -> None:
     """An endlessly tool-calling model halts cleanly at MAX_AGENT_STEPS = 6."""
