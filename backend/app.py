@@ -24,6 +24,16 @@ from backend import agent, tools
 from backend.db import get_connection, immediate_tx, seed_database
 from backend.kb_index import get_kb_index
 from backend.models import NonEmptyStr, StrictModel, TraceStep, TraceStepKindEnum
+from backend.network import enable_ipv4_first
+
+try:
+    from google.genai.errors import APIError as _GenAIAPIError
+except ImportError:  # pragma: no cover
+    _GenAIAPIError = RuntimeError  # type: ignore[misc, assignment]
+
+_CHAT_UPSTREAM_ERRORS = (_GenAIAPIError, RuntimeError, ValueError, OSError, sqlite3.Error)
+
+enable_ipv4_first()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
@@ -240,16 +250,28 @@ def create_app(
             injected_caller = getattr(app.state, "llm_caller", None)
             use_mock = injected_caller is None and not _has_live_gemini_key()
 
-            result = agent.run_turn(
-                conn,
-                session_id=payload.session_id,
-                message=payload.message,
-                chaos_mode=payload.chaos_mode,
-                setup_mode=payload.setup_mode,
-                llm_caller=injected_caller,
-                mock_mode=use_mock,
-                model_name=_get_llm_model(),
-            )
+            try:
+                result = agent.run_turn(
+                    conn,
+                    session_id=payload.session_id,
+                    message=payload.message,
+                    chaos_mode=payload.chaos_mode,
+                    setup_mode=payload.setup_mode,
+                    llm_caller=injected_caller,
+                    mock_mode=use_mock,
+                    model_name=_get_llm_model(),
+                )
+            except _CHAT_UPSTREAM_ERRORS as exc:
+                err_msg = str(exc)
+                status_code = (
+                    429
+                    if "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg
+                    else 502
+                )
+                raise HTTPException(
+                    status_code=status_code,
+                    detail=f"Upstream LLM error ({_get_llm_model()}): {err_msg}",
+                ) from exc
 
             trace = result["trace"]
             updated_spend = _record_spend(

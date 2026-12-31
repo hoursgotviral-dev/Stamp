@@ -23,6 +23,11 @@ from backend.db import get_connection, seed_database
 from backend.grounding import verify_grounding
 from backend.kb_index import get_kb_index
 
+try:
+    from google.genai.errors import APIError as _GenAIAPIError
+except ImportError:  # pragma: no cover
+    _GenAIAPIError = RuntimeError  # type: ignore[misc, assignment]
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CASES_PATH = PROJECT_ROOT / "evals" / "cases.json"
 DEFAULT_RUNS_DIR = PROJECT_ROOT / "evals" / "runs"
@@ -112,15 +117,42 @@ def _run_case_once(
                     time.sleep(delay_seconds)
 
                 t0 = time.perf_counter()
-                res = agent.run_turn(
-                    conn,
-                    session_id=session_id,
-                    message=str(turn_spec["message"]),
-                    chaos_mode=chaos_mode,
-                    setup_mode=setup_mode,
-                    llm_caller=llm_caller,
-                    mock_mode=mock_mode,
-                )
+                res: dict[str, Any] | None = None
+                for rate_attempt in range(4):
+                    try:
+                        res = agent.run_turn(
+                            conn,
+                            session_id=session_id,
+                            message=str(turn_spec["message"]),
+                            chaos_mode=chaos_mode,
+                            setup_mode=setup_mode,
+                            llm_caller=llm_caller,
+                            mock_mode=mock_mode,
+                        )
+                        break
+                    except _GenAIAPIError as exc:
+                        msg = str(exc)
+                        if (
+                            not mock_mode
+                            and rate_attempt < 3
+                            and (
+                                "429" in msg
+                                or "RESOURCE_EXHAUSTED" in msg
+                                or "503" in msg
+                                or "UNAVAILABLE" in msg
+                            )
+                        ):
+                            m_delay = re.search(r"retry in ([\d.]+)s", msg, re.IGNORECASE)
+                            default_wait = 10.0 if ("503" in msg or "UNAVAILABLE" in msg) else 22.0
+                            wait_s = float(m_delay.group(1)) + 2.0 if m_delay else default_wait
+                            print(
+                                f"  [RETRY] {case_id} hit transient API error; waiting {wait_s:.1f}s before retry {rate_attempt + 1}/3...",
+                                flush=True,
+                            )
+                            time.sleep(wait_s)
+                            continue
+                        raise
+                assert res is not None
                 wall_ms = int((time.perf_counter() - t0) * 1000)
                 trace_obj = res["trace"]
                 trace_dict = trace_obj.model_dump(mode="json")
@@ -408,6 +440,13 @@ def run_suite(
             )
             res["repeat_index"] = rep_idx + 1
             repeat_outcomes[case["case_id"]].append(res["passed"])
+            if not mock_mode:
+                tag = "PASS" if res["passed"] else "FAIL"
+                print(
+                    f"[{tag}] {case['case_id']} (rep {rep_idx + 1}, {res['duration_ms']}ms)"
+                    + (f" -> {res['failures']}" if res["failures"] else ""),
+                    flush=True,
+                )
             if rep_idx == 0:
                 results.append(res)
             elif not res["passed"]:
