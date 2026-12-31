@@ -1,14 +1,14 @@
 # Stamp (OpsLedger)
 
-**[LIVE DEMO URL — Opens without login]**
+**Live Demo:** https://stamp-jfy5.onrender.com *(opens without login; Render Free takes ~30–50s on cold wake and cleanly re-seeds the 30-order SQLite database on restart)*
 
-OpsLedger is an auditable e-commerce support operations agent built around a strict two-zone boundary: a **probabilistic LLM planner** for natural-language understanding and policy explanation paired with a **deterministic Python + SQLite WAL backend** for eligibility math, transactional idempotency, Saga compensation, and human-gated settlement.
+Stamp (OpsLedger) is an auditable e-commerce support operations agent built around a strict two-zone boundary: a **probabilistic LLM planner** for natural-language understanding and policy explanation paired with a **deterministic Python + SQLite WAL backend** for eligibility math, transactional idempotency, Saga compensation, and human-gated settlement.
 
 ---
 
 ## 60-Second Evaluator Quick-Start
 
-Open the console (`http://localhost:8000/` locally or the live URL above) — no sign-in required:
+Open the console (`https://stamp-jfy5.onrender.com` live or `http://localhost:8000/` locally) — no sign-in required:
 
 1. **Conflicting Policy (`ORD-1012` preset):** Click `Conflicting Policy (ORD-1012)`. Verify the agent cites `[POL-10 §1.2]` (Holiday 2026 Electronics Addendum superseding `POL-01 §3.2`'s 14-day electronics cutoff) and opens the server-bound **Approval Modal** with `$224.10` (`$249.00` subtotal − 10% fee `$24.90`).
 2. **Idempotent Double-Click Replay:** Inside the Approval Modal, click **Simulate Double-Click Replay** (fires two concurrent `POST /api/approvals/{proposal_id}/confirm` requests). Verify `Request 1 = EXECUTED`, `Request 2 = IDEMPOTENT REPLAY — 0 duplicate rows`, and confirm only **1** row is added in **Live Database → Refunds Ledger**.
@@ -89,14 +89,14 @@ uvicorn backend.app:app --host 0.0.0.0 --port 8000
 
 ## Production Single-Container Deployment (Railway / Render)
 
-OpsLedger runs as a single Docker container (`Dockerfile`) exposing port `${PORT:-8000}` and serving both the FastAPI backend and static `frontend/` assets with zero CORS friction.
+Stamp (OpsLedger) runs as a single Docker container (`Dockerfile`) exposing port `${PORT:-8000}` and serving both the FastAPI backend and static `frontend/` assets with zero CORS friction.
 
+- **Live Render Deployment:** Hosted at https://stamp-jfy5.onrender.com (Render Free takes ~30–50s on cold wake and cleanly re-seeds the 30-order SQLite database on restart). [render.yaml](render.yaml) and [Procfile](Procfile) also provide Blueprint config with an optional 1 GB `/data` persistent disk for paid Render plans.
 - **Railway (`railway.json`):**
   1. Deploy from this repository (`Dockerfile` builder, healthcheck `/api/health`).
   2. Attach a **Railway Volume** mounted at `/data`.
   3. Set environment variables: `DB_PATH=/data/opsledger.db`, `GEMINI_API_KEY=...`, `LLM_MODEL=gemini-3.5-flash-lite`, `EMBEDDING_MODEL=gemini-embedding-2`, `DAILY_USD_CAP=2.00`, `APP_ENV=prod`.
   4. Mounting `/data` with `DB_PATH=/data/opsledger.db` ensures the SQLite WAL database (`opsledger.db`, `-wal`, `-shm`) persists across container restarts and redeploys.
-- **Render (`render.yaml`) / Procfile:** `render.yaml` pre-configures the Docker service, `/api/health` check, and 1 GB `/data` persistent disk.
 
 ---
 
