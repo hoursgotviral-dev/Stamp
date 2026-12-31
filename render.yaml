@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: opsledger
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    disk:
+      name: opsledger-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /data/opsledger.db
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-2
+      - key: DAILY_USD_CAP
+        value: "2.00"
+      - key: APP_ENV
+        value: prod
+      - key: GEMINI_API_KEY
+        sync: false
