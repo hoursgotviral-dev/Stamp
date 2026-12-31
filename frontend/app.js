@@ -91,10 +91,23 @@ function switchSubView(subview) {
 }
 
 function renderReplyWithCitations(text) {
-  const escaped = escapeHtml(text || "");
-  return escaped.replace(/\[([^\]]*POL-\d{2}[^\]]*)\]/g, (full, inner) => {
+  let html = escapeHtml(text || "");
+  html = html.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+  html = html.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  html = html.replace(/\[([^\]]*POL-\d{2}[^\]]*)\]/g, (full, inner) => {
     return `<button type="button" class="citation-chip" data-citation="${escapeHtml(inner)}">[${inner}]</button>`;
   });
+  return html;
+}
+
+async function readJsonSafe(resp) {
+  const raw = await resp.text();
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return { detail: raw || `HTTP ${resp.status}` };
+  }
 }
 
 function deriveTurnBadges(turn) {
@@ -308,7 +321,7 @@ async function handleApproveOnce() {
         chaos_mode: state.chaosMode,
       }),
     });
-    const data = await resp.json();
+    const data = await readJsonSafe(resp);
     if (!resp.ok) {
       throw new Error(data.detail || `Approval failed (${resp.status})`);
     }
@@ -349,12 +362,12 @@ async function handleSimulateDoubleClick() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: payload,
-      }).then((r) => r.json()),
+      }).then((r) => readJsonSafe(r)),
       fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: payload,
-      }).then((r) => r.json()),
+      }).then((r) => readJsonSafe(r)),
     ]);
 
     const first = r1.idempotent_replay ? r2 : r1;
@@ -395,7 +408,7 @@ async function handleRejectProposal() {
         reviewer_notes: "Rejected by operator in Approval Modal",
       }),
     });
-    const data = await resp.json();
+    const data = await readJsonSafe(resp);
     if (!resp.ok) {
       throw new Error(data.detail || `Rejection failed (${resp.status})`);
     }
@@ -730,7 +743,7 @@ async function sendChatMessage(messageText) {
         setup_mode: "full",
       }),
     });
-    const data = await resp.json();
+    const data = await readJsonSafe(resp);
     if (!resp.ok) {
       throw new Error(data.detail || `Chat error (${resp.status})`);
     }
