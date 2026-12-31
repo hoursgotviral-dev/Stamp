@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stamp — OpsLedger Support Console</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230F766E'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Control Bar (56px) -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <div class="brand-mark">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span class="brand-name">Stamp</span>
+        </div>
+        <span class="brand-badge">OpsLedger Support Console</span>
+        <span id="mode-pill" class="mode-pill" title="Active execution backend">Initializing...</span>
+      </div>
+
+      <div class="top-controls">
+        <div id="chaos-banner" class="chaos-banner hidden" role="status">
+          CHAOS ON: 503 Retry + Split Timeout Active
+        </div>
+
+        <label class="chaos-toggle" for="chaos-mode-input">
+          <input type="checkbox" id="chaos-mode-input" />
+          <span class="toggle-track" aria-hidden="true">
+            <span class="toggle-thumb"></span>
+          </span>
+          <span class="toggle-label">Chaos Mode</span>
+        </label>
+
+        <div id="telemetry-pill" class="telemetry-pill mono">
+          Last Turn: 0ms | 0 tok | $0.0000
+        </div>
+
+        <button id="reset-btn" type="button" class="btn btn-secondary">
+          Reset Demo Data
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Desktop Split Workspace -->
+    <main class="workspace">
+      <!-- Left Pane (46%) -->
+      <section class="pane pane-left" aria-label="Multi-Turn Support Console">
+        <div class="pane-header">
+          <div>
+            <h1 class="pane-title">Stamp</h1>
+            <p class="pane-subtitle">
+              OpsLedger Support Console &middot; deterministic rules &amp; human-gated settlement
+            </p>
+          </div>
+          <span id="session-pill" class="mono session-pill">sess</span>
+        </div>
+
+        <div class="presets-bar" aria-label="One-Click Preset Scenarios">
+          <span class="presets-label">Presets</span>
+          <button type="button" class="preset-btn" data-preset="holiday">
+            Conflicting Policy (ORD-1012)
+          </button>
+          <button type="button" class="preset-btn preset-chaos" data-preset="chaos_split">
+            Chaos Split-Failure (ORD-CHAOS-SPLIT)
+          </button>
+          <button type="button" class="preset-btn preset-danger" data-preset="injection">
+            Prompt Injection (ORD-INJ-01)
+          </button>
+          <button type="button" class="preset-btn" data-preset="unanswerable">
+            Unanswerable Policy
+          </button>
+        </div>
+
+        <div id="chat-stream" class="chat-stream" aria-live="polite"></div>
+
+        <form id="chat-form" class="chat-composer">
+          <div class="composer-row">
+            <textarea
+              id="chat-input"
+              rows="2"
+              placeholder="Ask a policy question or request a refund / cancellation (e.g. Refund ORD-1012)..."
+              required
+            ></textarea>
+          </div>
+          <div class="composer-actions">
+            <div class="composer-left-controls">
+              <button id="new-session-btn" type="button" class="btn btn-ghost">
+                New Session
+              </button>
+              <span id="budget-indicator" class="mono budget-text"></span>
+            </div>
+            <button id="send-btn" type="submit" class="btn btn-primary">
+              Send Turn
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Right Pane (54%) -->
+      <section class="pane pane-right" aria-label="Live Database and Execution Trace Inspector">
+        <div class="tabs-bar">
+          <div class="tab-buttons" role="tablist">
+            <button
+              type="button"
+              id="tab-btn-db"
+              class="tab-btn active"
+              role="tab"
+              aria-selected="true"
+              data-tab="db"
+            >
+              Live Database (Read-Only)
+            </button>
+            <button
+              type="button"
+              id="tab-btn-trace"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              data-tab="trace"
+            >
+              Execution Trace View
+            </button>
+          </div>
+          <div id="db-refresh-meta" class="mono meta-stamp">Synced</div>
+        </div>
+
+        <!-- Tab 1: Live Database -->
+        <div id="tab-panel-db" class="tab-panel active">
+          <div class="subpills-bar">
+            <button type="button" class="subpill active" data-subview="orders">
+              Orders &amp; Shipments (<span id="count-orders">30</span>)
+            </button>
+            <button type="button" class="subpill" data-subview="refunds">
+              Refunds Ledger (<span id="count-refunds">0</span>)
+            </button>
+            <button type="button" class="subpill" data-subview="sagas">
+              Saga &amp; Escalations (<span id="count-sagas">0</span>)
+            </button>
+          </div>
+
+          <div id="db-view-orders" class="db-subview active">
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Order ID</th>
+                    <th>Tier / Region</th>
+                    <th>Category &amp; Item</th>
+                    <th class="num">Total</th>
+                    <th>Order Status</th>
+                    <th>Shipment</th>
+                    <th>Flags</th>
+                  </tr>
+                </thead>
+                <tbody id="orders-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="db-view-refunds" class="db-subview">
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Refund ID</th>
+                    <th>Order ID</th>
+                    <th class="num">Net Refund</th>
+                    <th class="num">Fee / Ship</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                    <th>Idempotency Key</th>
+                  </tr>
+                </thead>
+                <tbody id="refunds-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="db-view-sagas" class="db-subview">
+            <h3 class="section-heading">Approval Proposals</h3>
+            <div class="table-wrap compact-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Proposal ID</th>
+                    <th>Order ID</th>
+                    <th class="num">Net Refund</th>
+                    <th>Status</th>
+                    <th>Citations</th>
+                  </tr>
+                </thead>
+                <tbody id="proposals-tbody"></tbody>
+              </table>
+            </div>
+
+            <h3 class="section-heading">Saga Transactions</h3>
+            <div class="table-wrap compact-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Saga ID</th>
+                    <th>Order ID</th>
+                    <th>Status</th>
+                    <th>Completed Steps</th>
+                    <th>Failed / Compensation</th>
+                  </tr>
+                </thead>
+                <tbody id="sagas-tbody"></tbody>
+              </table>
+            </div>
+
+            <h3 class="section-heading">Escalations Queue</h3>
+            <div class="table-wrap compact-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Escalation ID</th>
+                    <th>Order ID</th>
+                    <th>Category</th>
+                    <th>Severity</th>
+                    <th>Summary</th>
+                  </tr>
+                </thead>
+                <tbody id="escalations-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Execution Trace View -->
+        <div id="tab-panel-trace" class="tab-panel">
+          <div id="trace-empty" class="empty-state">
+            Run a support query or click any assistant message to inspect its execution trace,
+            retrieved chunks, retry log, and grounding report.
+          </div>
+          <div id="trace-content" class="trace-content hidden">
+            <div class="trace-summary-bar">
+              <span id="trace-id-label" class="mono"></span>
+              <span id="trace-cost-label" class="mono"></span>
+            </div>
+
+            <div class="trace-section">
+              <h3 class="section-heading">Step Waterfall</h3>
+              <div id="trace-waterfall" class="waterfall-list"></div>
+            </div>
+
+            <div class="trace-section">
+              <h3 class="section-heading">Retrieved Policy Chunks</h3>
+              <div class="table-wrap compact-wrap">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Section ID</th>
+                      <th class="num">BM25 Rank</th>
+                      <th class="num">Vector Score</th>
+                      <th class="num">RRF Score</th>
+                      <th>Tags</th>
+                    </tr>
+                  </thead>
+                  <tbody id="trace-chunks-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="trace-section">
+              <h3 class="section-heading">Tool Calls &amp; Outputs</h3>
+              <div id="trace-tools-list" class="collapsible-list"></div>
+            </div>
+
+            <div class="trace-section">
+              <h3 class="section-heading">Chaos Retries &amp; Backoff Log</h3>
+              <div id="trace-retries-box" class="panel-box"></div>
+            </div>
+
+            <div class="trace-section">
+              <h3 class="section-heading">Security &amp; Grounding Panel</h3>
+              <div id="trace-grounding-box" class="panel-box"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Server-Bound Human Approval Modal -->
+  <div id="approval-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">SERVER-BOUND HUMAN APPROVAL GATE [POL-09 §1.1]</span>
+          <h2 id="modal-title" class="modal-title">Confirm Refund Settlement</h2>
+        </div>
+        <button id="modal-close-btn" type="button" class="btn btn-ghost" aria-label="Close modal">
+          Close
+        </button>
+      </div>
+
+      <div id="modal-body" class="modal-body">
+        <div class="modal-amount-hero">
+          <span class="hero-label">Net Refund Amount</span>
+          <span id="modal-net-refund" class="hero-amount mono">$0.00</span>
+        </div>
+
+        <dl class="ledger-grid">
+          <div class="ledger-kv">
+            <dt>Proposal ID</dt>
+            <dd id="modal-proposal-id" class="mono"></dd>
+          </div>
+          <div class="ledger-kv">
+            <dt>Order ID</dt>
+            <dd id="modal-order-id" class="mono"></dd>
+          </div>
+          <div class="ledger-kv">
+            <dt>Account Tier</dt>
+            <dd id="modal-tier" class="mono"></dd>
+          </div>
+          <div class="ledger-kv">
+            <dt>Refund Reason</dt>
+            <dd id="modal-reason" class="mono"></dd>
+          </div>
+          <div class="ledger-kv">
+            <dt>Original Subtotal</dt>
+            <dd id="modal-subtotal" class="mono"></dd>
+          </div>
+          <div class="ledger-kv">
+            <dt>Prior Refunds</dt>
+            <dd id="modal-prior-refunds" class="mono"></dd>
+          </div>
+          <div class="ledger-kv">
+            <dt>Restocking Fee</dt>
+            <dd id="modal-restocking-fee" class="mono"></dd>
+          </div>
+          <div class="ledger-kv">
+            <dt>Shipping Refund</dt>
+            <dd id="modal-shipping-refund" class="mono"></dd>
+          </div>
+        </dl>
+
+        <div class="modal-meta-row">
+          <span class="meta-label">Applied Policy Citations</span>
+          <div id="modal-citations" class="citation-row"></div>
+        </div>
+
+        <div class="modal-meta-row">
+          <span class="meta-label">Idempotency Key (SHA-256)</span>
+          <div class="idem-box">
+            <code id="modal-idem-key" class="mono idem-code"></code>
+            <button id="copy-idem-btn" type="button" class="btn btn-ghost btn-xs">Copy</button>
+          </div>
+        </div>
+
+        <div id="modal-outcome-banner" class="modal-banner hidden" role="status"></div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="modal-reject-btn" type="button" class="btn btn-danger-outline">
+          Reject
+        </button>
+        <div class="modal-footer-right">
+          <button id="modal-double-btn" type="button" class="btn btn-amber">
+            Simulate Double-Click Replay
+          </button>
+          <button id="modal-approve-btn" type="button" class="btn btn-emerald">
+            Approve &amp; Execute Refund
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
