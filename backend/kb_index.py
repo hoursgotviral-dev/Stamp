@@ -17,6 +17,7 @@ from typing import Any, Literal
 import numpy as np
 
 from backend.models import RetrievedChunk, SearchPolicyOutput
+from backend.network import enable_ipv4_first
 
 try:
     from google.genai.errors import APIError as _GenAIAPIError
@@ -428,14 +429,40 @@ class KBIndex:
         from google import genai
         from google.genai import types
 
+        enable_ipv4_first()
         client = genai.Client(api_key=self._api_key)
+        config = types.EmbedContentConfig(task_type=task_type)
+        # gemini-embedding-2 collapses bare list[str] into 1 multimodal content item;
+        # wrap each text explicitly as its own Content object.
+        content_batch = [
+            types.Content(parts=[types.Part(text=text)]) for text in texts
+        ]
         response = client.models.embed_content(
             model=self.embedding_model,
-            contents=texts,
-            config=types.EmbedContentConfig(task_type=task_type),
+            contents=content_batch,
+            config=config,
         )
+        embeddings = list(response.embeddings or [])
+        if len(embeddings) != len(texts):
+            # Defensive fallback if a provider collapses a multi-item batch request.
+            per_item_vectors: list[list[float]] = []
+            for content in content_batch:
+                single_resp = client.models.embed_content(
+                    model=self.embedding_model,
+                    contents=[content],
+                    config=config,
+                )
+                single_embs = list(single_resp.embeddings or [])
+                if len(single_embs) != 1:
+                    raise RuntimeError(
+                        f"Expected 1 embedding per text from {self.embedding_model}, "
+                        f"got {len(single_embs)}"
+                    )
+                per_item_vectors.append(single_embs[0].values)
+            return np.asarray(per_item_vectors, dtype=np.float32)
+
         return np.asarray(
-            [item.values for item in response.embeddings], dtype=np.float32
+            [item.values for item in embeddings], dtype=np.float32
         )
 
     def _embed_query(self, query: str) -> np.ndarray:

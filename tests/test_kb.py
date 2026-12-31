@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -197,3 +198,50 @@ def test_embeddings_cache_sha256_zero_api_calls_on_reload(tmp_path: Path) -> Non
     assert len(calls) == 1
     assert calls[0] == (1, "RETRIEVAL_QUERY")
     idx2.close()
+
+
+def test_genai_embed_wraps_contents_and_recovers_from_collapsed_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """gemini-embedding-2 wraps list[str] as Content objects and recovers if a batch collapses."""
+    import types as py_types
+
+    from google import genai
+
+    seen_calls: list[list[Any]] = []
+
+    class FakeModels:
+        def embed_content(self, model: str, contents: list[Any], config: Any) -> Any:
+            del model, config
+            seen_calls.append(contents)
+            # Simulate a backend that collapses multi-item batch calls into 1 embedding
+            if len(contents) > 1:
+                fake_emb = py_types.SimpleNamespace(values=[1.0, 0.0, 0.0, 0.0])
+                return py_types.SimpleNamespace(embeddings=[fake_emb])
+            fake_emb = py_types.SimpleNamespace(values=[0.5, 0.5, 0.5, 0.5])
+            return py_types.SimpleNamespace(embeddings=[fake_emb])
+
+    class FakeClient:
+        def __init__(self, api_key: str) -> None:
+            del api_key
+            self.models = FakeModels()
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+
+    cache_file = tmp_path / "genai_fix_cache.npz"
+    idx = KBIndex(
+        kb_dir=DEFAULT_KB_DIR,
+        cache_path=cache_file,
+        embedding_model="gemini-embedding-2",
+        api_key="fake-test-key",
+    )
+    try:
+        assert idx.embedding_backend == "google_genai"
+        assert idx._embeddings.shape[0] == len(idx.chunks)
+        # First call was a multi-item batch of Content objects (not bare str)
+        assert len(seen_calls[0]) == len(idx.chunks)
+        assert not isinstance(seen_calls[0][0], str)
+        # Subsequent fallback calls fetched 1 embedding per chunk cleanly
+        assert len(seen_calls) == 1 + len(idx.chunks)
+    finally:
+        idx.close()
